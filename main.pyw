@@ -219,6 +219,7 @@ class Workbench:
         self.selection = None
         self.capturing = False
         self.preview = None
+        self.review_after_import_failure = False
         self.mini = None
         self.mini_drag = None
         self.saved_notice = None
@@ -376,6 +377,16 @@ class Workbench:
             return
         messagebox.showinfo(title, tr('备份已校验。请妥善保管原件。') + '\n' + str(output), parent=parent)
 
+    def invalidate_import_preview(self):
+        # Keep the clipboard and the files it may still reference intact.
+        self.close_preview()
+        self.review_after_import_failure = True
+
+    def report_restore_failure(self, parent, title, error):
+        self.invalidate_import_preview()
+        warning = tr('当前工作区未切换。剪贴板未更新，粘贴时仍可能出现上次复制的内容。')
+        messagebox.showerror(title, str(error) + '\n\n' + warning, parent=parent)
+
     def restore_workspace(self):
         parent = self.mini if self.mini_visible() else self.root
         title = tr('恢复到新目录…')
@@ -385,13 +396,14 @@ class Workbench:
         folder = filedialog.askdirectory(parent=parent, title=tr('选择存放恢复副本的位置'), mustexist=True)
         if not folder:
             return
+        self.close_preview()
         try:
             target = Path(folder).resolve() / ('问题收集台-恢复副本-' + uuid4().hex[:8])
             if target.is_relative_to(self.store.directory.resolve()):
                 raise ValueError(tr('请选择工作区以外尚不存在的新目录。'))
             output = restore_copy(archive, target)
         except (ValueError, OSError) as error:
-            messagebox.showerror(title, str(error), parent=parent)
+            self.report_restore_failure(parent, title, error)
             return
         if messagebox.askyesno(title, tr('已恢复到独立目录，当前工作区未改变。要在新窗口打开副本吗？') +
                                 '\n' + str(output), parent=parent):
@@ -403,6 +415,7 @@ class Workbench:
         folder = folder or filedialog.askdirectory(parent=parent, title=title, mustexist=True)
         if not folder:
             return
+        self.close_preview()
         try:
             directory = Path(folder).resolve(strict=True)
             local = [directory / name for name in ('工作草稿.json', '附件', '常用提示词.json')]
@@ -416,7 +429,7 @@ class Workbench:
                              env=dict(os.environ, ISSUE_DESK_DATA=str(directory), ISSUE_DESK_RECOVERED='1'),
                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         except (ValueError, OSError) as error:
-            messagebox.showerror(title, str(error), parent=parent)
+            self.report_restore_failure(parent, title, error)
 
     def open_help_menu(self):
         menu = tk.Menu(self.root, tearoff=False)
@@ -1758,6 +1771,7 @@ class Workbench:
         if attachments:
             self.add_attachments(attachments, new=new)
         if failures:
+            self.invalidate_import_preview()
             self.set_status(f'未能添加：{", ".join(failures)}')
             if not attachments and self.mini and self.mini.state() != 'withdrawn':
                 messagebox.showwarning(tr('未能粘贴文件'), tr('未能添加：' + '、'.join(failures)), parent=self.mini)
@@ -1899,6 +1913,7 @@ class Workbench:
             try:
                 attachment = self.store.add_image(content)
             except OSError as error:
+                self.invalidate_import_preview()
                 messagebox.showerror(tr('截图保存失败'), str(error), parent=parent)
                 return
             finally:
@@ -2589,6 +2604,12 @@ class Workbench:
         existing = self.preview and self.preview.winfo_exists()
         if not (existing or self.selected()) or not self.persist():
             return
+        if self.review_after_import_failure:
+            question = tr('上次导入或恢复未完全成功。是否继续预览当前工作区勾选的 {count} 条记录？')
+            if not messagebox.askyesno(tr('核对提交内容'), question.format(count=len(self.selected())),
+                                        parent=self.root, default=messagebox.NO):
+                return
+            self.review_after_import_failure = False
         self.show_main()
         if existing:
             # The workbench count reflects the visible selection. Only the preview's
@@ -3278,7 +3299,8 @@ class SubmitPreview(tk.Toplevel):
         try:
             if indices is None:
                 indices = self.attachment_selection() or range(len(self.entries))
-            copy_files(self, self.staged_paths(indices))
+            # The preview can close on restore. Keep the Win32 clipboard owner alive.
+            copy_files(self.app.root, self.staged_paths(indices))
             self.mark_attachments_copied(indices)
             self.copy_feedback(tr('附件已复制。切回对话粘贴，也可以打开附件文件夹集中拖入。'))
         except (OSError, ValueError, tk.TclError) as error:
@@ -3301,10 +3323,10 @@ class SubmitPreview(tk.Toplevel):
             if len(paths) == 1:
                 with Image.open(paths[0]) as picture:
                     with ImageOps.exif_transpose(picture).convert('RGBA') as normalized:
-                        copy_image(self, normalized)
+                        copy_image(self.app.root, normalized)
                 self.copy_feedback(tr('已复制 1 张图片，可以直接粘贴。'))
             else:
-                copy_files(self, paths)
+                copy_files(self.app.root, paths)
                 self.copy_feedback(tr(f'已复制 {len(paths)} 个独立图片文件。'))
             self.mark_attachments_copied(indices)
         except (OSError, ValueError, tk.TclError) as error:

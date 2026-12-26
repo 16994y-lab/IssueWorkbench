@@ -31,14 +31,29 @@ def _require(ok):
         raise ValueError(tr('工作区备份格式错误或校验失败。'))
 
 
-def _snapshot_format(state):
-    # v1.2 would silently downgrade a solid mask to pixelation on re-export.
-    # Use the legacy format unchanged if the backup does not require this feature.
-    for row in (*state['issues'], *state.get('editor_drafts', {}).values()):
+def _solid_slots(state):
+    """Index solid masks without duplicating source data. Layer 0 is the group."""
+    slots = []
+    drafts = state.get('editor_drafts', {})
+    rows = (*state['issues'], *(drafts[key] for key in sorted(drafts)))
+    for row_no, row in enumerate(rows):
         layers = [row.get('composition_marks'), *(f.get('marks') for f in row['files'])]
-        if any(m.get('type') == 'mosaic' and m.get('solid') for marks in layers for m in marks or ()):
-            return SOLID_FORMAT
-    return FORMAT
+        for layer_no, marks in enumerate(layers):
+            for mark_no, mark in enumerate(marks or ()):
+                _require(isinstance(mark, dict))
+                if 'solid' in mark:
+                    _require(mark.get('type') == 'mosaic' and type(mark['solid']) is bool)
+                    if mark['solid']:
+                        slots.append([row_no, layer_no, mark_no])
+    return slots
+
+
+def _check_masks(manifest, state):
+    slots = _solid_slots(state)
+    # Older solid snapshots only declared the format, without a per-mask index.
+    _require(manifest['format'] == (SOLID_FORMAT if slots else FORMAT))
+    if 'solid_slots' in manifest:
+        _require(manifest['solid_slots'] == slots)
 
 
 def _payloads(state):
@@ -85,14 +100,15 @@ def _entry_map(bundle):
     _require(manifest['format'] in (FORMAT, SOLID_FORMAT) and entries.keys() == manifest['files'].keys())
     for name, info in entries.items():
         _require(manifest['files'][name]['bytes'] == info.file_size)
-    return manifest['files']
+    return manifest
 
 
 def _verify(archive, stage, *, restore):
     """Verify in a disposable directory. Never extract untrusted paths from the ZIP."""
     try:
         with ZipFile(archive) as bundle:
-            entries = _entry_map(bundle)
+            manifest = _entry_map(bundle)
+            entries = manifest['files']
             needed = sum(item['bytes'] for item in entries.values()) if restore else 0
             if needed > shutil.disk_usage(stage).free:
                 raise OSError(tr('恢复位置的可用空间不足。'))
@@ -101,7 +117,10 @@ def _verify(archive, stage, *, restore):
                     with bundle.open(name) as data, (stage / name).open('xb') as sink:
                         _require(_transfer(data, sink) == entries[name])
             # Reject missing or unreferenced files before writing any attachment.
-            assets = _payloads(json.loads((stage / STATE).read_bytes()))
+            snapshot = json.loads((stage / STATE).read_bytes())
+            _check_masks(manifest, snapshot)
+            assets = _payloads(snapshot)
+            del snapshot
             _require(assets == entries.keys() - {STATE, PROMPTS})
             for name in assets:
                 with bundle.open(name) as data:
@@ -117,7 +136,9 @@ def _verify(archive, stage, *, restore):
                         _require(_transfer(written) == check)
             if PROMPTS in entries:
                 _read_records(stage / PROMPTS)
-            _require(_payloads(Store(stage).state) == assets)
+            restored = Store(stage).state
+            _require(_payloads(restored) == assets)
+            _check_masks(manifest, restored)
     except (BadZipFile, LargeZipFile, zlib.error, EOFError, RuntimeError, KeyError,
             TypeError, AttributeError, OverflowError, ValueError) as error:
         raise ValueError(tr('工作区备份格式错误或校验失败。')) from error
@@ -162,7 +183,11 @@ def create_backup(store, target):
                 if (not before.st_size == after.st_size == records[name]['bytes']
                         or before.st_ino != after.st_ino or before.st_mtime_ns != after.st_mtime_ns):
                     raise OSError(tr('备份期间文件发生变化，请重新备份。'))
-            index = json.dumps({'format': _snapshot_format(snapshot), 'files': records}, ensure_ascii=False).encode('utf-8')
+            slots = _solid_slots(snapshot)
+            manifest = {'format': SOLID_FORMAT if slots else FORMAT, 'files': records}
+            if slots:
+                manifest['solid_slots'] = slots
+            index = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
             _require(len(index) <= MAX_INDEX)
             bundle.writestr(INDEX, index, compress_type=ZIP_DEFLATED)
         _verify(pending, stage, restore=False)

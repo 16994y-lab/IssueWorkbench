@@ -29,6 +29,11 @@ _EN = {
         'Restored to a separate folder. Your active workspace is unchanged. Open the copy in a new window?',
     '请选择恢复时创建的副本目录。': 'Choose the copy folder created during restore.',
     '工作区备份格式错误或校验失败。': 'Invalid backup or integrity check failed.',
+    '当前工作区未切换。剪贴板未更新，粘贴时仍可能出现上次复制的内容。':
+        'Your workspace has not changed. The clipboard was not updated and may still contain your previous copy.',
+    '核对提交内容': 'Review selection',
+    '上次导入或恢复未完全成功。是否继续预览当前工作区勾选的 {count} 条记录？':
+        'The last import or restore did not fully succeed. Preview the {count} selected issue(s) in this workspace?',
     '工作区备份写入不完整。': 'The backup could not be written in full.',
     '恢复位置的可用空间不足。': 'Not enough disk space for this restore.',
     '请在工作区目录外保存备份。': 'Save the backup outside your workspace.',

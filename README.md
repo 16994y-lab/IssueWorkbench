@@ -2,7 +2,7 @@
 
 把零散的截图、文件和修改意见整理成一条消息。发现问题时随手截一张图、圈出位置，等攒够几条，再把带编号的说明和对应附件一起发到同一个对话。
 
-**[下载问题收集台 V1.2.1 · Windows x64 便携包](https://github.com/16994y-lab/IssueWorkbench/releases/download/V1.2.1/IssueWorkbench-V1.2.1.zip)**　·　[最新版本](https://github.com/16994y-lab/IssueWorkbench/releases/latest)　·　[完整使用说明](使用说明.txt)　·　[更新记录](CHANGELOG.md)
+**[下载问题收集台 V1.2.2 · Windows x64 便携包](https://github.com/16994y-lab/IssueWorkbench/releases/download/V1.2.2/IssueWorkbench-V1.2.2.zip)**　·　[最新版本](https://github.com/16994y-lab/IssueWorkbench/releases/latest)　·　[完整使用说明](使用说明.txt)　·　[更新记录](CHANGELOG.md)
 
 ![问题收集台操作台。左上标注截图，右上填写说明，左下勾选三条问题，右下管理常用提示词](docs/screenshots/workbench.png)
 
@@ -10,7 +10,7 @@
 
 ## 快速上手
 
-下载后**完整解压**，双击 `问题收集台 V1.2.1.exe`。请保留同一目录里的 `app` 和 `runtime` 文件夹。便携包已包含 Python 运行环境。
+下载后**完整解压**，双击 `问题收集台 V1.2.2.exe`。请保留同一目录里的 `app` 和 `runtime` 文件夹。便携包已包含 Python 运行环境。
 
 ### 1. 发现问题，随手截图
 
@@ -56,6 +56,10 @@
 - **提交给对方**时，整图打码的记录只输出遮挡后的合成图。文档页打码后，提交附件会排除对应原文档。发送前请再检查其他图片、文件名和正文。
 - **留给自己恢复**时，使用「帮助 → 私人备份（含原件）」。备份未加密，含未遮挡原件、草稿与提示词，**请勿把私人备份当作提交包发送**。
 
+V1.2.2 会核对新备份里每处实心遮挡的标记。旧备份仍可恢复，但旧格式没有逐处记录，恢复后请检查遮挡是否完整。
+
+开始恢复会关闭上一次的提交预览。如果恢复失败，当前工作区和剪贴板保留原内容。**请先重新预览并复制，再粘贴**，直接粘贴可能会发出之前复制的内容。
+
 ## 快捷键
 
 | 按键 | 作用 |
@@ -87,12 +91,13 @@ $python = '.\.venv\Scripts\python.exe'
 & $python -B tests/v12_store_qa.py .
 & $python -B tests/v12_backup_qa.py .
 & $python -B tests/v12_submission_qa.py .
+& $python -B tests/v122_migration_qa.py .
 & $python -B tests/v12_quality_qa.py .
 & $python -B tests/v121_solid_qa.py .
 & $python -B tests/v121_solid_qa.py . --ui
 & $python -B package_trial.py
 ```
 
-测试使用合成数据。需要跨版恢复验证时，将 `ISSUE_DESK_V12_APP` 指向可信的旧版 v1.2 的 app 目录。未提供时会跳过跨版部分。界面测试模拟剪贴板，真实聊天客户端粘贴需单独验收。
+测试使用合成数据。需要跨版恢复验证时，将 `ISSUE_DESK_V12_APP` 指向可信的旧版 v1.2 的 app 目录。未提供时会跳过跨版部分。上述界面测试模拟剪贴板。另可用独立进程执行 `python -B tests/v122_desktop_qa.py .`，在非交互 Windows 窗口站测试真实剪贴板，无法隔离时会退出。第三方聊天客户端粘贴需单独验收。
 
 打包会使用 .NET Framework 的 64 位 C# 编译器，产物在 `dist/` 下。保持程序名不变，创建新版本时用 `python app_version.py --bump patch` 提升修订号。功能版和大版本可分别用 minor、major。重复构建同一版本无需升级版本号。版本文件同时决定窗口、关于页、Windows 文件属性、程序名和压缩包名。Git 标签由大写 V 和该版本号组成。
